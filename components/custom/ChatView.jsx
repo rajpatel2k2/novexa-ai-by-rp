@@ -1,0 +1,145 @@
+"use client"
+import { MessagesContext } from '@/context/MessagesContext';
+import { ArrowRight, Link, Loader2Icon, Send } from 'lucide-react';
+import { api } from '@/convex/_generated/api';
+import { useConvex } from 'convex/react';
+import { useParams } from 'next/navigation';
+import { useContext, useEffect, useState } from 'react';
+import { useMutation } from 'convex/react';
+import Prompt from '@/data/Prompt';
+import axios from 'axios';
+import ReactMarkdown from 'react-markdown';
+
+function ChatView() {
+    const { id } = useParams();
+    const convex = useConvex();
+    const { messages, setMessages } = useContext(MessagesContext);
+    const [userInput, setUserInput] = useState('');
+    const [loading, setLoading] = useState(false);
+    const UpdateMessages = useMutation(api.workspace.UpdateWorkspace);
+
+    useEffect(() => {
+        id && GetWorkSpaceData();
+    }, [id])
+
+    const GetWorkSpaceData = async () => {
+        const result = await convex.query(api.workspace.GetWorkspace, {
+            workspaceId: id
+        });
+        setMessages(result?.messages || []);
+        console.log(result);
+    }
+
+    useEffect(() => {
+        if (Array.isArray(messages) && messages.length > 0) {
+            const role = messages[messages.length - 1].role;
+            if (role === 'user') {
+                GetAiResponse();
+            }
+        }
+    }, [messages])
+
+    const GetAiResponse = async () => {
+        setLoading(true);
+        const currentMessages = Array.isArray(messages) ? messages : [];
+        const PROMPT = JSON.stringify(currentMessages) + Prompt.CHAT_PROMPT;
+        const result = await axios.post('/api/ai-chat', {
+            prompt: PROMPT
+        });
+
+        const aiResp = {
+            role: 'ai',
+            content: result.data.result
+        }
+        setMessages(prev => {
+            const prevMessages = Array.isArray(prev) ? prev : [];
+            return [...prevMessages, aiResp];
+        });
+        await UpdateMessages({
+            messages: [...currentMessages, aiResp],
+            workspaceId: id
+        })
+        setLoading(false);
+    }
+
+    const onGenerate = (input) => {
+        setMessages(prev => {
+            const currentMessages = Array.isArray(prev) ? prev : [];
+            return [...currentMessages, {
+                role: 'user',
+                content: input
+            }];
+        });
+        setUserInput('');
+    }
+
+    return (
+        <div className="relative h-[85vh] flex flex-col bg-slate-900/50 backdrop-blur-sm rounded-xl border border-slate-700/50 overflow-hidden">
+            {/* Chat Messages */}
+            <div className="flex-1 overflow-y-auto scrollbar-hide p-4">
+                <div className="max-w-4xl mx-auto space-y-4">
+                    {Array.isArray(messages) && messages?.map((msg, index) => (
+                        <div
+                            key={index}
+                            className={`p-4 rounded-xl ${
+                                msg.role === 'user' 
+                                    ? 'bg-indigo-500/10 border border-indigo-500/20' 
+                                    : 'bg-slate-800/50 border border-slate-700/50'
+                            }`}
+                        >
+                            <div className="flex items-start gap-3">
+                                <div className={`p-2 rounded-lg ${
+                                    msg.role === 'user' 
+                                        ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30' 
+                                        : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
+                                }`}>
+                                    {msg.role === 'user' ? 'You' : 'AI'}
+                                </div>
+                                <div className="flex-1 overflow-auto">
+                                    <ReactMarkdown className="prose prose-invert prose-slate max-w-none text-slate-200">
+                                        {msg.content}
+                                    </ReactMarkdown>
+                                </div>
+                            </div>
+                        </div>
+                    ))}
+                    
+                    {loading && (
+                        <div className="p-4 rounded-xl bg-slate-800/50 border border-slate-700/50">
+                            <div className="flex items-center gap-3 text-slate-400">
+                                <Loader2Icon className="animate-spin h-5 w-5 text-indigo-400" />
+                                <p className="font-medium">Generating response...</p>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Input Section */}
+            <div className="border-t border-slate-700/50 bg-slate-900/80 backdrop-blur-sm p-4">
+                <div className="max-w-4xl mx-auto">
+                    <div className="bg-slate-800/50 border border-slate-700/50 rounded-xl p-4">
+                        <div className="flex gap-3">
+                            <textarea
+                                placeholder="Type your message here..."
+                                value={userInput}
+                                onChange={(event) => setUserInput(event.target.value)}
+                                className="w-full bg-slate-900/50 border border-slate-700/50 rounded-xl p-4 text-slate-100 placeholder-slate-400 focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 outline-none transition-all duration-200 resize-none h-32"
+                            />
+                            {userInput && (
+                                <button
+                                    onClick={() => onGenerate(userInput)}
+                                    className="flex items-center justify-center bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 rounded-xl px-4 transition-all duration-200 shadow-lg shadow-indigo-500/20"
+                                >
+                                    <Send className="h-5 w-5 text-white" />
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export default ChatView;
